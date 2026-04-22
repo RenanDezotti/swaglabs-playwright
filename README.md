@@ -197,4 +197,4 @@ Role-based locators are tied to the semantic meaning of elements (button, headin
 
 ## Author
 
-Built by [Your Name] as a QA automation portfolio project.
+Built by Renan Dezotti as a QA automation portfolio project.
