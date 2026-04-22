@@ -1,0 +1,183 @@
+# GITHUB ACTIONS WORKFLOW — .github/workflows/playwright.yml
+# =============================================================
+#
+# WHAT IS THIS?
+# This file tells GitHub Actions (CI/CD) how to run your tests
+# automatically every time you push code to GitHub.
+#
+# WHAT IS CI/CD?
+# CI = Continuous Integration: automatically run tests on every code push.
+# CD = Continuous Delivery: automatically deploy if tests pass.
+# This file handles the CI part.
+#
+# HOW IT WORKS:
+# 1. You push code to GitHub
+# 2. GitHub reads this file and starts a "workflow"
+# 3. A virtual machine (runner) is created
+# 4. The steps below run in order on that machine
+# 5. If all steps pass → green checkmark on your commit
+# 6. If any step fails → red X, and you get an email notification
+#
+# KEY CONCEPTS:
+# - on: defines WHEN the workflow runs (push, pull_request, schedule)
+# - jobs: defines WHAT runs (a list of steps)
+# - steps: individual commands or actions to execute
+# - uses: a pre-built action from the GitHub marketplace
+# - run: a shell command to execute
+
+name: Playwright Tests
+
+# ─── TRIGGERS ────────────────────────────────────────────────────────────────
+# When does this workflow run?
+on:
+  # On every push to the main branch
+  push:
+    branches: [main, master]
+
+  # On every pull request targeting main (runs before merging)
+  pull_request:
+    branches: [main, master]
+
+  # Allow running manually from GitHub's UI (Actions tab → Run workflow)
+  workflow_dispatch:
+
+# ─── JOBS ────────────────────────────────────────────────────────────────────
+jobs:
+
+  # ── JOB 1: UNIT AND INTEGRATION TESTS ─────────────────────────────────────
+  # Fast feedback — runs first, finishes in about 1-2 minutes.
+  # If this fails, we know quickly without waiting for E2E.
+  test-unit-integration:
+    name: Unit and Integration Tests
+    runs-on: ubuntu-latest  # GitHub-hosted Linux machine
+
+    steps:
+      # Step 1: Download your repository code onto the runner machine
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Step 2: Install Node.js (same version as your local machine)
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'  # cache node_modules to speed up future runs
+
+      # Step 3: Install project dependencies (from package.json)
+      - name: Install dependencies
+        run: npm ci
+        # npm ci is like npm install but:
+        # - reads package-lock.json exactly (reproducible builds)
+        # - fails if lock file is out of date
+        # Always use npm ci in CI, not npm install.
+
+      # Step 4: Install Playwright browsers
+      # Playwright needs to download Chromium, Firefox, etc.
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+        # --with-deps: also installs OS-level dependencies needed by the browser
+
+      # Step 5: Run unit tests
+      - name: Run unit tests
+        run: npm run test:unit
+
+      # Step 6: Run integration tests
+      - name: Run integration tests
+        run: npm run test:integration
+
+      # Step 7: Upload the HTML test report as an artifact
+      # Even if tests fail, the report is saved so you can download and inspect it.
+      - name: Upload test report
+        uses: actions/upload-artifact@v4
+        if: always()  # run even if previous steps failed
+        with:
+          name: unit-integration-report
+          path: playwright-report/
+          retention-days: 30  # keep the report for 30 days
+
+  # ── JOB 2: E2E TESTS ──────────────────────────────────────────────────────
+  # Runs AFTER unit/integration pass (needs: unit-integration)
+  # Tests on both Chromium and Firefox.
+  test-e2e:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    needs: test-unit-integration  # only runs if the first job passes
+
+    strategy:
+      # matrix: run the same job with different configurations
+      # This creates two parallel jobs: one for chromium, one for firefox
+      matrix:
+        browser: [chromium, firefox]
+
+      # fail-fast: false → if chromium fails, firefox still runs
+      # This helps you see failures on all browsers, not just the first one
+      fail-fast: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Install only the browser needed for this matrix job
+      - name: Install Playwright browser (${{ matrix.browser }})
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      # Run E2E tests for this browser only
+      # --project=e2e-${{ matrix.browser }} matches the project name in playwright.config.ts
+      - name: Run E2E tests on ${{ matrix.browser }}
+        run: npx playwright test --project=e2e
+        env:
+          BROWSER: ${{ matrix.browser }}
+
+      - name: Upload E2E test report (${{ matrix.browser }})
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-report-${{ matrix.browser }}
+          path: playwright-report/
+          retention-days: 30
+
+  # ── JOB 3: SMOKE TEST (optional — runs on a schedule) ─────────────────────
+  # Runs the @smoke tagged tests every day at 8am UTC.
+  # Useful for checking that production (or staging) is healthy daily.
+  smoke-test:
+    name: Daily Smoke Test
+    runs-on: ubuntu-latest
+    # Only run on schedule or manual trigger, not on every push
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      # Run only tests tagged with @smoke
+      - name: Run smoke tests
+        run: npx playwright test --grep @smoke --project=e2e
+
+      - name: Upload smoke test report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test-report
+          path: playwright-report/
+          retention-days: 7

@@ -1,0 +1,19 @@
+{
+  "name": "swaglabs-playwright",
+  "version": "1.0.0",
+  "description": "Playwright automation project for Swag Labs — portfolio project with POM, testing pyramid and CI/CD",
+  "scripts": {
+    "test": "playwright test",
+    "test:e2e": "playwright test --project=e2e",
+    "test:integration": "playwright test --project=integration",
+    "test:unit": "playwright test --project=unit",
+    "test:headed": "playwright test --headed",
+    "test:report": "playwright show-report",
+    "test:ui": "playwright test --ui"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.43.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  }
+}
